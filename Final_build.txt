@@ -1,0 +1,1354 @@
+🚀 CONNEKTOR APK REBUILD — MASTER BUILD INSTRUCTIONS
+📌 AGENT INSTRUCTIONS (READ FIRST)
+You are tasked with rebuilding the ConnekTor Android app from scratch. This document contains EVERYTHING you need.
+
+⚠️ CRITICAL RULES
+DO NOT hardcode tool versions — Let Buildozer auto-resolve NDK/SDK/Python versions
+
+NEVER pin python3==x.x.x in requirements — use python3 only
+
+Thread safety is MANDATORY — All widget updates from callbacks MUST use Clock.schedule_once
+
+Build ONLY via GitHub Actions — Never build locally on random machines
+
+The UI is COMPLETELY NEW — Delete all old KV files, write from scratch per specs
+
+🎯 TASK OVERVIEW
+Rebuild the ConnekTor VPN/Portal login app with:
+
+Extracted logic from original APK (POST to https://10.100.1.1:8090/login.xml)
+
+New cyber-minimalist UI (complete KV rewrite, 8-color theme system)
+
+GitHub Actions CI/CD (produces APK as artifact)
+
+📁 REPOSITORY TO USE
+text
+https://github.com/Coder-011/LastAttempt.git
+Action: Clone this repo, then OVERWRITE/ADD files as specified below.
+
+📂 REQUIRED FILE STRUCTURE (CREATE THIS EXACTLY)
+text
+LastAttempt/
+├── .github/
+│   └── workflows/
+│       └── buildozer.yml
+├── assets/
+│   └── fonts/
+│       ├── Poppins-Bold.ttf
+│       └── Poppins-Regular.ttf
+├── core/
+│   ├── __init__.py
+│   ├── login.py
+│   ├── storage.py
+│   └── wifi_monitor.py
+├── kv/
+│   ├── home.kv
+│   ├── profiles.kv
+│   └── settings.kv
+├── screens/
+│   ├── __init__.py
+│   ├── home.py
+│   ├── profiles.py
+│   └── settings.py
+├── theme/
+│   ├── __init__.py
+│   └── colors.py
+├── main.py
+├── buildozer.spec
+└── requirements.txt
+🔧 SECTION 1: GITHUB ACTIONS WORKFLOW
+File: .github/workflows/buildozer.yml
+
+yaml
+name: Build ConnekTor APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04  # DO NOT CHANGE — 24.04 breaks builds
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install system dependencies
+      run: |
+        sudo apt update
+        sudo apt install -y \
+          git zip unzip openjdk-17-jdk \
+          autoconf libtool pkg-config zlib1g-dev \
+          libncurses5-dev libncursesw5-dev libtinfo5 \
+          cmake libffi-dev libssl-dev
+
+    - name: Set Java 17
+      run: |
+        sudo update-alternatives --set java /usr/lib/jvm/java-17-openjdk-amd64/bin/java
+        sudo update-alternatives --set javac /usr/lib/jvm/java-17-openjdk-amd64/bin/javac
+
+    - name: Install Cython
+      run: pip install cython
+
+    - name: Install Buildozer
+      run: pip install buildozer
+
+    # CRITICAL CACHE — reduces build from 15min to 3min
+    - name: Cache Buildozer
+      uses: actions/cache@v3
+      with:
+        path: ~/.buildozer
+        key: ${{ runner.os }}-buildozer-${{ hashFiles('buildozer.spec') }}
+
+    - name: Build APK
+      run: buildozer android debug deploy run log_level 2
+
+    - name: Upload APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: ConnekTor-APK
+        path: bin/*.apk
+        retention-days: 30
+⚙️ SECTION 2: BUILDozer.spec
+File: buildozer.spec
+
+ini
+[app]
+
+title = ConnekTor
+package.name = connektor
+package.domain = org.connektor
+
+source.dir = .
+source.include_exts = py,png,jpg,kv,atlas,ttf,json
+
+version = 4.0.0
+requirements = python3,kivy,kivymd,requests,urllib3
+# DO NOT pin versions above — let buildozer resolve
+
+orientation = portrait
+osx.python_version = 3
+osx.kivy_version = 2.1.0
+
+fullscreen = 1
+android.accept_sdk_license = True  # MANDATORY for CI
+android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,CHANGE_WIFI_MULTICAST_STATE
+android.api = 30
+android.minapi = 21
+android.ndk = 25b
+android.sdk = 30
+
+# Leave commented — let buildozer auto-download
+# android.ndk_path = 
+# android.sdk_path =
+
+android.allow_backup = True
+android.archs = arm64-v8a, armeabi-v7a
+
+# Icon and splash (create these if missing)
+android.icon = assets/icon.png
+android.presplash = assets/splash.png
+
+# Fonts to include
+android.add_src = assets/fonts/
+
+log_level = 2  # Verbose logging for debugging
+warn_on_root = 0
+
+[buildozer]
+
+log_level = 2
+warn_on_root = 0
+📦 SECTION 3: requirements.txt
+File: requirements.txt
+
+text
+kivy
+kivymd
+requests
+urllib3
+DO NOT add version pins. Buildozer's internal recipes handle compatibility.
+
+💻 SECTION 4: CORE LOGIC (FROM ORIGINAL APK)
+4.1 core/__init__.py
+python
+# Empty — makes core a Python package
+4.2 core/login.py — ORIGINAL LOGIC, DO NOT MODIFY
+python
+import requests
+import time
+import urllib3
+from requests.utils import quote
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+def perform_login(username: str, password: str, result_callback):
+    """
+    Authenticates against the campus portal.
+    result_callback(status, message) is called from a background thread.
+    """
+    import threading
+
+    def _do_login():
+        try:
+            url = "https://10.100.1.1:8090/login.xml"
+            timestamp_ms = int(time.time() * 1000)
+
+            # Manual URL encoding as per original APK
+            encoded_user = quote(username, safe='')
+            encoded_pass = quote(password, safe='')
+
+            payload = (
+                f"mode=191&username={encoded_user}&password={encoded_pass}"
+                f"&a={timestamp_ms}&producttype=your_producttype"
+            )
+
+            headers = {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
+            }
+
+            response = requests.post(
+                url,
+                data=payload,
+                headers=headers,
+                verify=False,
+                timeout=15
+            )
+
+            if "You are signed in as" in response.text:
+                result_callback("connected", "Connected successfully")
+            elif "Invalid" in response.text or "denied" in response.text:
+                result_callback("failed", "Invalid credentials")
+            else:
+                result_callback("failed", "Portal error")
+
+        except requests.exceptions.Timeout:
+            result_callback("failed", "Connection timeout")
+        except Exception as e:
+            result_callback("failed", f"Error: {str(e)[:50]}")
+
+    thread = threading.Thread(target=_do_login, daemon=True)
+    thread.start()
+4.3 core/storage.py
+python
+import json
+import os
+from kivy.utils import platform
+
+DATA_FILE = "connektor_data.json"
+
+DEFAULT_DATA = {
+    "active_profile": 0,
+    "auto_login": False,
+    "auto_login_confirmed": False,
+    "accent_theme": "cyan",
+    "profiles": [
+        {"name": "Profile 1", "username": "", "password": ""},
+        {"name": "Profile 2", "username": "", "password": ""},
+        {"name": "Profile 3", "username": "", "password": ""},
+    ]
+}
+
+def _get_data_path():
+    if platform == 'android':
+        from android.storage import app_storage_path
+        return os.path.join(app_storage_path(), DATA_FILE)
+    return DATA_FILE
+
+def load_data():
+    path = _get_data_path()
+    if os.path.exists(path):
+        try:
+            with open(path, 'r') as f:
+                return json.load(f)
+        except:
+            return DEFAULT_DATA.copy()
+    return DEFAULT_DATA.copy()
+
+def save_data(data):
+    path = _get_data_path()
+    with open(path, 'w') as f:
+        json.dump(data, f, indent=2)
+4.4 core/wifi_monitor.py
+python
+import threading
+import time
+from kivy.clock import Clock
+
+class WiFiMonitor:
+    def __init__(self, login_callback, get_enabled):
+        self.login_callback = login_callback
+        self.get_enabled = get_enabled
+        self.running = False
+        self.thread = None
+
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return
+        self.running = True
+        self.thread = threading.Thread(target=self._monitor_loop, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.running = False
+
+    def _monitor_loop(self):
+        while self.running:
+            if self.get_enabled():
+                # In real implementation, check WiFi state via plyer
+                # For now, simplified trigger
+                Clock.schedule_once(lambda dt: self.login_callback(), 0)
+            time.sleep(5)
+🎨 SECTION 5: THEME COLORS (8 THEMES)
+File: theme/__init__.py
+
+python
+# Empty
+File: theme/colors.py
+
+python
+BG_ROOT    = [0.059, 0.059, 0.059, 1]
+BG_SURFACE = [0.075, 0.075, 0.075, 1]
+BG_CARD    = [0.102, 0.102, 0.102, 0.85]
+BG_NAV     = [0.110, 0.106, 0.106, 0.85]
+BG_INPUT   = [0.110, 0.106, 0.106, 1]
+
+TEXT_PRIMARY = [0.898, 0.886, 0.882, 1]
+TEXT_MUTED   = [0.725, 0.792, 0.796, 1]
+TEXT_HINT    = [1, 1, 1, 0.30]
+
+STATUS_CONNECTED = [0, 0.820, 0.545, 1]
+STATUS_FAILED    = [1, 0.302, 0.302, 1]
+STATUS_WAITING   = [0.992, 0.839, 0.224, 1]
+STATUS_IDLE      = [0, 0.941, 1, 1]
+
+ACCENT_THEMES = {
+    'cyan':    {'name': 'Quantum Link Secured', 'hex': '#00f0ff',
+                'rgba': [0, 0.941, 1, 1],
+                'glow': [0, 0.941, 1, 0.18]},
+    'violet':  {'name': 'Neon Violet Protocol', 'hex': '#7000ff',
+                'rgba': [0.439, 0, 1, 1],
+                'glow': [0.439, 0, 1, 0.18]},
+    'amber':   {'name': 'Solar Flare Mode',     'hex': '#fed639',
+                'rgba': [0.996, 0.839, 0.224, 1],
+                'glow': [0.996, 0.839, 0.224, 0.18]},
+    'emerald': {'name': 'Ghost Network',        'hex': '#00d18b',
+                'rgba': [0, 0.820, 0.545, 1],
+                'glow': [0, 0.820, 0.545, 0.18]},
+    'crimson': {'name': 'Red Alert Mode',       'hex': '#ff4d4d',
+                'rgba': [1, 0.302, 0.302, 1],
+                'glow': [1, 0.302, 0.302, 0.18]},
+    'indigo':  {'name': 'Deep Space Mode',      'hex': '#3f51b5',
+                'rgba': [0.247, 0.318, 0.710, 1],
+                'glow': [0.247, 0.318, 0.710, 0.18]},
+    'rose':    {'name': 'Quantum Rose',         'hex': '#e91e63',
+                'rgba': [0.914, 0.118, 0.388, 1],
+                'glow': [0.914, 0.118, 0.388, 0.18]},
+    'slate':   {'name': 'Stealth Mode',         'hex': '#849495',
+                'rgba': [0.518, 0.580, 0.584, 1],
+                'glow': [0.518, 0.580, 0.584, 0.18]},
+}
+
+DEFAULT_ACCENT = 'cyan'
+
+def get_accent(key: str) -> dict:
+    return ACCENT_THEMES.get(key, ACCENT_THEMES[DEFAULT_ACCENT])
+📱 SECTION 6: SCREEN CLASSES
+6.1 screens/home.py
+python
+from kivy.uix.screenmanager import Screen
+from kivy.animation import Animation
+from kivy.clock import Clock
+from kivy.app import App
+from core.login import perform_login
+from theme.colors import get_accent, STATUS_CONNECTED, STATUS_FAILED, STATUS_WAITING, STATUS_IDLE
+
+class HomeScreen(Screen):
+
+    def on_enter(self):
+        self._refresh_profile_card()
+        self._apply_accent()
+        self._start_idle_pulse()
+
+    def on_leave(self):
+        self._stop_pulse()
+
+    def _apply_accent(self):
+        app = App.get_running_app()
+        theme = get_accent(app.app_data.get('accent_theme', 'cyan'))
+        if hasattr(self.ids, 'title_label'):
+            self.ids.title_label.color = theme['rgba']
+
+    def _refresh_profile_card(self):
+        app = App.get_running_app()
+        idx = app.app_data.get('active_profile', 0)
+        prof = app.app_data['profiles'][idx]
+        if hasattr(self.ids, 'profile_name_label'):
+            self.ids.profile_name_label.text = prof.get('name') or f'Profile {idx+1}'
+
+    def on_profile_card_tap(self):
+        app = App.get_running_app()
+        idx = (app.app_data.get('active_profile', 0) + 1) % 3
+        app.app_data['active_profile'] = idx
+        from core.storage import save_data
+        save_data(app.app_data)
+        self._refresh_profile_card()
+
+    def on_connect_press(self):
+        app = App.get_running_app()
+        idx = app.app_data.get('active_profile', 0)
+        prof = app.app_data['profiles'][idx]
+
+        if not prof.get('username') or not prof.get('password'):
+            Clock.schedule_once(lambda dt: self._apply_result('error', 'NO CREDENTIALS'), 0)
+            return
+
+        self._set_status('connecting', 'CONNECTING...')
+        self._start_connect_pulse()
+
+        def _safe_callback(status, message):
+            Clock.schedule_once(lambda dt: self._apply_result(status, message), 0)
+
+        perform_login(prof['username'], prof['password'], _safe_callback)
+
+    def _apply_result(self, status: str, message: str):
+        self._stop_pulse()
+        self._set_status(status, message)
+
+    def _set_status(self, status: str, message: str):
+        if not hasattr(self.ids, 'status_label'):
+            return
+        self.ids.status_label.text = message
+        color_map = {
+            'connected': STATUS_CONNECTED,
+            'failed': STATUS_FAILED,
+            'error': STATUS_FAILED,
+            'connecting': STATUS_WAITING,
+        }
+        accent_color = color_map.get(status, STATUS_IDLE)
+        if hasattr(self.ids, 'status_label'):
+            self.ids.status_label.color = accent_color
+
+    def _start_idle_pulse(self):
+        if not hasattr(self.ids, 'connect_outer_glow'):
+            return
+        glow = self.ids.connect_outer_glow
+        self._idle_anim = (Animation(opacity=0.3, duration=1.5) + Animation(opacity=1.0, duration=1.5))
+        self._idle_anim.repeat = True
+        self._idle_anim.start(glow)
+
+    def _start_connect_pulse(self):
+        self._stop_pulse()
+        if not hasattr(self.ids, 'connect_outer_glow'):
+            return
+        glow = self.ids.connect_outer_glow
+        self._connect_anim = (Animation(opacity=0.15, duration=0.4) + Animation(opacity=0.9, duration=0.4))
+        self._connect_anim.repeat = True
+        self._connect_anim.start(glow)
+
+    def _stop_pulse(self):
+        for attr in ['_idle_anim', '_connect_anim']:
+            anim = getattr(self, attr, None)
+            if anim and hasattr(self.ids, 'connect_outer_glow'):
+                anim.stop(self.ids.connect_outer_glow)
+        if hasattr(self.ids, 'connect_outer_glow'):
+            self.ids.connect_outer_glow.opacity = 1.0
+6.2 screens/profiles.py
+python
+from kivy.uix.screenmanager import Screen
+from kivy.animation import Animation
+from kivy.app import App
+from core.storage import save_data
+from theme.colors import get_accent
+
+class ProfilesScreen(Screen):
+
+    current_tab = 0
+
+    def on_enter(self):
+        self._load_tab(self.current_tab)
+        self._apply_accent()
+
+    def _apply_accent(self):
+        app = App.get_running_app()
+        theme = get_accent(app.app_data.get('accent_theme', 'cyan'))
+        if hasattr(self.ids, 'title_label'):
+            self.ids.title_label.color = theme['rgba']
+        if hasattr(self.ids, 'save_btn_color'):
+            self.ids.save_btn_color.rgba = theme['rgba']
+
+    def switch_tab(self, index):
+        self._save_current_tab()
+        self.current_tab = index
+        self._load_tab(index)
+
+    def _load_tab(self, index):
+        app = App.get_running_app()
+        prof = app.app_data['profiles'][index]
+        if hasattr(self.ids, 'profile_name_input'):
+            self.ids.profile_name_input.text = prof.get('name', '')
+        if hasattr(self.ids, 'username_input'):
+            self.ids.username_input.text = prof.get('username', '')
+        if hasattr(self.ids, 'password_input'):
+            self.ids.password_input.text = prof.get('password', '')
+
+    def _save_current_tab(self):
+        app = App.get_running_app()
+        prof = app.app_data['profiles'][self.current_tab]
+        if hasattr(self.ids, 'profile_name_input'):
+            prof['name'] = self.ids.profile_name_input.text.strip()
+        if hasattr(self.ids, 'username_input'):
+            prof['username'] = self.ids.username_input.text.strip()
+        if hasattr(self.ids, 'password_input'):
+            prof['password'] = self.ids.password_input.text
+
+    def on_save(self):
+        self._save_current_tab()
+        save_data(App.get_running_app().app_data)
+        if hasattr(self.ids, 'save_feedback_label'):
+            lbl = self.ids.save_feedback_label
+            lbl.text = 'Saved ✓'
+            lbl.opacity = 1
+            Animation(opacity=0, duration=1.8).start(lbl)
+
+    def toggle_password_reveal(self):
+        if hasattr(self.ids, 'password_input'):
+            inp = self.ids.password_input
+            inp.password = not inp.password
+6.3 screens/settings.py
+python
+from kivy.uix.screenmanager import Screen
+from kivy.animation import Animation
+from kivy.app import App
+from kivymd.uix.dialog import MDDialog
+from kivymd.uix.button import MDFlatButton, MDRaisedButton
+from core.storage import save_data
+from theme.colors import get_accent, ACCENT_THEMES, DEFAULT_ACCENT
+
+class SettingsScreen(Screen):
+
+    _dialog = None
+
+    def on_enter(self):
+        self._apply_accent()
+        self._update_theme_label()
+
+    def _apply_accent(self):
+        app = App.get_running_app()
+        theme = get_accent(app.app_data.get('accent_theme', DEFAULT_ACCENT))
+        if hasattr(self.ids, 'autoconnect_section_label'):
+            self.ids.autoconnect_section_label.color = theme['rgba']
+        if hasattr(self.ids, 'theme_section_label'):
+            self.ids.theme_section_label.color = theme['rgba']
+
+    def _update_theme_label(self):
+        app = App.get_running_app()
+        key = app.app_data.get('accent_theme', DEFAULT_ACCENT)
+        theme = get_accent(key)
+        if hasattr(self.ids, 'current_theme_label'):
+            self.ids.current_theme_label.text = f'Current theme: {theme["name"]}'
+
+    def on_auto_toggle_changed(self, value):
+        app = App.get_running_app()
+        if value and not app.app_data.get('auto_login_confirmed', False):
+            self._show_confirm_dialog()
+            return
+        app.app_data['auto_login'] = value
+        save_data(app.app_data)
+
+    def _show_confirm_dialog(self):
+        app = App.get_running_app()
+        theme = get_accent(app.app_data.get('accent_theme', DEFAULT_ACCENT))
+        if self._dialog:
+            self._dialog.dismiss()
+        self._dialog = MDDialog(
+            title='Enable Auto Connect?',
+            text='ConnekTor will automatically connect to campus portal.',
+            buttons=[
+                MDFlatButton(text='CANCEL', on_release=lambda x: self._dialog.dismiss()),
+                MDRaisedButton(text='ENABLE', md_bg_color=theme['rgba'],
+                               on_release=lambda x: self._confirm_auto_login()),
+            ],
+        )
+        self._dialog.open()
+
+    def _confirm_auto_login(self):
+        app = App.get_running_app()
+        app.app_data['auto_login'] = True
+        app.app_data['auto_login_confirmed'] = True
+        save_data(app.app_data)
+        if hasattr(self.ids, 'auto_toggle'):
+            self.ids.auto_toggle.active = True
+        if self._dialog:
+            self._dialog.dismiss()
+
+    def on_theme_select(self, key):
+        app = App.get_running_app()
+        app.app_data['accent_theme'] = key
+        save_data(app.app_data)
+        self._apply_accent()
+        self._update_theme_label()
+6.4 screens/__init__.py
+python
+# Empty
+🖼️ SECTION 7: KV LAYOUT FILES
+7.1 kv/home.kv
+kv
+<HomeScreen>:
+    BoxLayout:
+        orientation: 'vertical'
+
+        # App Bar
+        BoxLayout:
+            size_hint_y: None
+            height: dp(72)
+            padding: dp(16), dp(12)
+            spacing: dp(12)
+            canvas.before:
+                Color:
+                    rgba: [0.075, 0.075, 0.075, 0.9]
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+                Color:
+                    rgba: [1, 1, 1, 0.08]
+                Line:
+                    points: [self.x, self.y, self.x + self.width, self.y]
+                    width: 1
+
+            MDIconButton:
+                icon: 'web'
+                theme_icon_color: "Custom"
+                icon_color: [0, 0.941, 1, 1]
+
+            MDLabel:
+                id: title_label
+                text: 'CONNEKTOR'
+                font_name: 'assets/fonts/Poppins-Bold.ttf'
+                font_size: '22sp'
+                halign: 'center'
+                color: [0, 0.941, 1, 1]
+
+            MDIconButton:
+                icon: 'signal-cellular-3'
+                theme_icon_color: "Custom"
+                icon_color: [0, 0.941, 1, 1]
+
+        # Main Content
+        BoxLayout:
+            orientation: 'vertical'
+            padding: dp(20)
+            spacing: dp(24)
+
+            # Connect Button Container
+            BoxLayout:
+                size_hint_y: None
+                height: dp(260)
+                canvas:
+                    Color:
+                        id: connect_outer_glow
+                        rgba: [0, 0.941, 1, 0.12]
+                    Ellipse:
+                        pos: self.center_x - dp(120), self.center_y - dp(120)
+                        size: dp(240), dp(240)
+
+            # Status Chip
+            MDBoxLayout:
+                size_hint_y: None
+                height: dp(40)
+                adaptive_width: True
+                pos_hint: {'center_x': 0.5}
+                md_bg_color: [0, 0.941, 1, 0.08]
+                radius: [dp(999), dp(999), dp(999), dp(999)]
+                padding: dp(16), dp(8)
+
+                MDLabel:
+                    id: status_label
+                    text: 'SECURED'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
+                    font_size: '11sp'
+                    color: [0, 0.941, 1, 1]
+                    halign: 'center'
+
+            # Spacer
+            Widget:
+
+            # Active Profile Card
+            MDCard:
+                size_hint_y: None
+                height: dp(80)
+                md_bg_color: [0.102, 0.102, 0.102, 0.85]
+                radius: [dp(24), dp(24), dp(24), dp(24)]
+                padding: dp(16)
+                on_touch_down: root.on_profile_card_tap() if self.collide_point(*args[1].pos) else None
+
+                BoxLayout:
+                    spacing: dp(12)
+
+                    BoxLayout:
+                        size_hint_x: None
+                        width: dp(24)
+                        canvas:
+                            Color:
+                                rgba: [0, 0.941, 1, 1]
+                            Ellipse:
+                                pos: self.center_x - dp(4), self.center_y - dp(4)
+                                size: dp(8), dp(8)
+
+                    BoxLayout:
+                        orientation: 'vertical'
+                        spacing: dp(2)
+                        MDLabel:
+                            text: 'ACTIVE PROFILE'
+                            font_size: '10sp'
+                            color: [0.725, 0.792, 0.796, 1]
+                            font_name: 'assets/fonts/Poppins-Regular.ttf'
+                        MDLabel:
+                            id: profile_name_label
+                            text: 'Profile 1'
+                            font_size: '16sp'
+                            color: [0.898, 0.886, 0.882, 1]
+                            font_name: 'assets/fonts/Poppins-Bold.ttf'
+
+                    MDIcon:
+                        icon: 'chevron-right'
+                        theme_icon_color: "Custom"
+                        icon_color: [0.725, 0.792, 0.796, 1]
+
+        # Bottom Nav
+        BoxLayout:
+            size_hint_y: None
+            height: dp(72)
+            padding: dp(20), dp(8)
+            spacing: dp(30)
+            canvas.before:
+                Color:
+                    rgba: [0.110, 0.106, 0.106, 0.85]
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+                Color:
+                    rgba: [0, 0.941, 1, 0.10]
+                Line:
+                    points: [self.x, self.y + self.height, self.x + self.width, self.y + self.height]
+                    width: 1
+
+            # Home Tab
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'home'
+
+                MDIcon:
+                    icon: 'home'
+                    theme_icon_color: "Custom"
+                    icon_color: [0, 0.941, 1, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'HOME'
+                    font_size: '10sp'
+                    color: [0, 0.941, 1, 1]
+                    halign: 'center'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
+
+            # Profiles Tab
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'profiles'
+
+                MDIcon:
+                    icon: 'access-point-network'
+                    theme_icon_color: "Custom"
+                    icon_color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'PROFILES'
+                    font_size: '10sp'
+                    color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
+
+            # Settings Tab
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'settings'
+
+                MDIcon:
+                    icon: 'cog'
+                    theme_icon_color: "Custom"
+                    icon_color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'SETTINGS'
+                    font_size: '10sp'
+                    color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
+7.2 kv/profiles.kv
+kv
+<ProfilesScreen>:
+    BoxLayout:
+        orientation: 'vertical'
+
+        BoxLayout:
+            size_hint_y: None
+            height: dp(72)
+            padding: dp(16), dp(12)
+            canvas.before:
+                Color:
+                    rgba: [0.075, 0.075, 0.075, 0.9]
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+
+            MDIconButton:
+                icon: 'web'
+                theme_icon_color: "Custom"
+                icon_color: [0, 0.941, 1, 1]
+
+            MDLabel:
+                id: title_label
+                text: 'CONNEKTOR'
+                font_name: 'assets/fonts/Poppins-Bold.ttf'
+                font_size: '22sp'
+                halign: 'center'
+                color: [0, 0.941, 1, 1]
+
+            MDIconButton:
+                icon: 'access-point-network'
+                theme_icon_color: "Custom"
+                icon_color: [0, 0.941, 1, 1]
+
+        ScrollView:
+            BoxLayout:
+                orientation: 'vertical'
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(20)
+                spacing: dp(20)
+
+                # Tab Selector
+                MDBoxLayout:
+                    size_hint_y: None
+                    height: dp(56)
+                    md_bg_color: [0.125, 0.122, 0.122, 0.4]
+                    radius: [dp(18), dp(18), dp(18), dp(18)]
+                    padding: dp(6)
+                    spacing: dp(6)
+
+                    MDLabel:
+                        id: tab_p1
+                        text: 'P1'
+                        font_name: 'assets/fonts/Poppins-Bold.ttf'
+                        font_size: '12sp'
+                        halign: 'center'
+                        color: [0, 0.941, 1, 1]
+                        on_touch_down: root.switch_tab(0) if self.collide_point(*args[1].pos) else None
+
+                    MDLabel:
+                        id: tab_p2
+                        text: 'P2'
+                        font_name: 'assets/fonts/Poppins-Bold.ttf'
+                        font_size: '12sp'
+                        halign: 'center'
+                        color: [0.518, 0.580, 0.584, 1]
+                        on_touch_down: root.switch_tab(1) if self.collide_point(*args[1].pos) else None
+
+                    MDLabel:
+                        id: tab_p3
+                        text: 'P3'
+                        font_name: 'assets/fonts/Poppins-Bold.ttf'
+                        font_size: '12sp'
+                        halign: 'center'
+                        color: [0.518, 0.580, 0.584, 1]
+                        on_touch_down: root.switch_tab(2) if self.collide_point(*args[1].pos) else None
+
+                # Profile Form Card
+                MDCard:
+                    orientation: 'vertical'
+                    size_hint_y: None
+                    height: dp(440)
+                    md_bg_color: [0.102, 0.102, 0.102, 0.85]
+                    radius: [dp(24), dp(24), dp(24), dp(24)]
+                    padding: dp(20)
+                    spacing: dp(20)
+
+                    MDLabel:
+                        text: 'PROFILE NAME'
+                        font_size: '10sp'
+                        color: [0.725, 0.792, 0.796, 0.6]
+                        font_name: 'assets/fonts/Poppins-Regular.ttf'
+
+                    MDTextField:
+                        id: profile_name_input
+                        hint_text: 'e.g. My Profile'
+                        mode: 'fill'
+                        fill_color: [0.110, 0.106, 0.106, 1]
+                        line_color_focus: [0, 0.941, 1, 1]
+                        font_name: 'assets/fonts/Poppins-Regular.ttf'
+
+                    MDLabel:
+                        text: 'STUDENT IDENTIFICATION'
+                        font_size: '10sp'
+                        color: [0.725, 0.792, 0.796, 0.6]
+
+                    MDTextField:
+                        id: username_input
+                        hint_text: 'e.g. 080bel042'
+                        mode: 'fill'
+                        fill_color: [0.110, 0.106, 0.106, 1]
+                        line_color_focus: [0, 0.941, 1, 1]
+                        font_name: 'assets/fonts/Poppins-Regular.ttf'
+
+                    MDLabel:
+                        text: 'SECURE ACCESS TOKEN'
+                        font_size: '10sp'
+                        color: [0.725, 0.792, 0.796, 0.6]
+
+                    MDTextField:
+                        id: password_input
+                        hint_text: 'Quantum Password'
+                        password: True
+                        mode: 'fill'
+                        fill_color: [0.110, 0.106, 0.106, 1]
+                        line_color_focus: [0, 0.941, 1, 1]
+                        font_name: 'assets/fonts/Poppins-Regular.ttf'
+
+                    MDRaisedButton:
+                        id: save_btn
+                        text: 'SAVE CHANGES'
+                        md_bg_color: [0, 0.941, 1, 1]
+                        text_color: [0, 0.22, 0.23, 1]
+                        font_name: 'assets/fonts/Poppins-Bold.ttf'
+                        on_release: root.on_save()
+
+                    MDLabel:
+                        id: save_feedback_label
+                        text: ''
+                        halign: 'center'
+
+        # Bottom Nav
+        BoxLayout:
+            size_hint_y: None
+            height: dp(72)
+            padding: dp(20), dp(8)
+            spacing: dp(30)
+            canvas.before:
+                Color:
+                    rgba: [0.110, 0.106, 0.106, 0.85]
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'home'
+
+                MDIcon:
+                    icon: 'home'
+                    theme_icon_color: "Custom"
+                    icon_color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'HOME'
+                    font_size: '10sp'
+                    color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'profiles'
+
+                MDIcon:
+                    icon: 'access-point-network'
+                    theme_icon_color: "Custom"
+                    icon_color: [0, 0.941, 1, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'PROFILES'
+                    font_size: '10sp'
+                    color: [0, 0.941, 1, 1]
+                    halign: 'center'
+
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'settings'
+
+                MDIcon:
+                    icon: 'cog'
+                    theme_icon_color: "Custom"
+                    icon_color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'SETTINGS'
+                    font_size: '10sp'
+                    color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+7.3 kv/settings.kv
+kv
+<SettingsScreen>:
+    BoxLayout:
+        orientation: 'vertical'
+
+        BoxLayout:
+            size_hint_y: None
+            height: dp(72)
+            padding: dp(16), dp(12)
+            canvas.before:
+                Color:
+                    rgba: [0.075, 0.075, 0.075, 0.9]
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+
+            MDIconButton:
+                icon: 'web'
+                theme_icon_color: "Custom"
+                icon_color: [0, 0.941, 1, 1]
+
+            MDLabel:
+                text: 'CONNEKTOR'
+                font_name: 'assets/fonts/Poppins-Bold.ttf'
+                font_size: '22sp'
+                halign: 'center'
+                color: [0, 0.941, 1, 1]
+
+            MDIconButton:
+                icon: 'cog'
+                theme_icon_color: "Custom"
+                icon_color: [0, 0.941, 1, 1]
+
+        ScrollView:
+            BoxLayout:
+                orientation: 'vertical'
+                size_hint_y: None
+                height: self.minimum_height
+                padding: dp(20)
+                spacing: dp(24)
+
+                MDLabel:
+                    text: 'Settings'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
+                    font_size: '26sp'
+                    color: [0.898, 0.886, 0.882, 1]
+
+                MDLabel:
+                    text: 'Configure your network experience'
+                    font_size: '13sp'
+                    color: [0.725, 0.792, 0.796, 1]
+
+                MDLabel:
+                    id: autoconnect_section_label
+                    text: 'AUTO CONNECT'
+                    font_size: '11sp'
+                    color: [0, 0.941, 1, 1]
+
+                MDCard:
+                    md_bg_color: [0.102, 0.102, 0.102, 0.85]
+                    radius: [dp(24), dp(24), dp(24), dp(24)]
+                    padding: dp(20)
+                    spacing: dp(16)
+
+                    BoxLayout:
+                        orientation: 'horizontal'
+                        spacing: dp(16)
+
+                        MDBoxLayout:
+                            size_hint_x: None
+                            size: dp(48), dp(48)
+                            md_bg_color: [0, 0.941, 1, 0.08]
+                            radius: [dp(999), dp(999), dp(999), dp(999)]
+
+                            MDIcon:
+                                icon: 'flash'
+                                theme_icon_color: "Custom"
+                                icon_color: [0, 0.941, 1, 1]
+
+                        BoxLayout:
+                            orientation: 'vertical'
+                            MDLabel:
+                                text: 'Auto Connect'
+                                font_name: 'assets/fonts/Poppins-Bold.ttf'
+                                font_size: '16sp'
+                                color: [0.898, 0.886, 0.882, 1]
+                            MDLabel:
+                                text: 'Instantly pair with trusted hubs'
+                                font_size: '13sp'
+                                color: [0.725, 0.792, 0.796, 1]
+
+                        MDSwitch:
+                            id: auto_toggle
+                            on_active: root.on_auto_toggle_changed(self.active)
+
+                MDLabel:
+                    id: theme_section_label
+                    text: 'THEME SELECTOR'
+                    font_size: '11sp'
+                    color: [0, 0.941, 1, 1]
+
+                MDCard:
+                    md_bg_color: [0.102, 0.102, 0.102, 0.85]
+                    radius: [dp(24), dp(24), dp(24), dp(24)]
+                    padding: dp(20)
+                    spacing: dp(16)
+
+                    BoxLayout:
+                        spacing: dp(12)
+                        MDIcon:
+                            icon: 'palette'
+                            theme_icon_color: "Custom"
+                            icon_color: [0, 0.941, 1, 1]
+                        MDLabel:
+                            text: 'Theme Selector'
+                            font_name: 'assets/fonts/Poppins-Bold.ttf'
+                            font_size: '16sp'
+                            color: [0.898, 0.886, 0.882, 1]
+
+                    MDLabel:
+                        text: 'Choose your accent color. Dark Obsidian is always kept.'
+                        font_size: '13sp'
+                        color: [0.725, 0.792, 0.796, 1]
+
+                    MDLabel:
+                        id: current_theme_label
+                        text: 'Current theme: Quantum Link Secured'
+                        font_size: '13sp'
+                        color: [0.725, 0.792, 0.796, 1]
+
+                MDCard:
+                    md_bg_color: [0.102, 0.102, 0.102, 0.85]
+                    radius: [dp(24), dp(24), dp(24), dp(24)]
+                    padding: dp(20)
+                    spacing: dp(16)
+
+                    BoxLayout:
+                        spacing: dp(12)
+                        MDIcon:
+                            icon: 'shield-check'
+                            theme_icon_color: "Custom"
+                            icon_color: [0, 0.941, 1, 1]
+                        MDLabel:
+                            text: 'Quantum V4.0.0 Stable'
+                            font_name: 'assets/fonts/Poppins-Bold.ttf'
+                            font_size: '15sp'
+                            color: [0.898, 0.886, 0.882, 1]
+
+                    MDBoxLayout:
+                        size_hint_y: None
+                        height: dp(1)
+                        canvas:
+                            Color:
+                                rgba: [1, 1, 1, 0.05]
+                            Rectangle:
+                                size: self.size
+
+                    BoxLayout:
+                        spacing: dp(12)
+                        MDIcon:
+                            icon: 'information-outline'
+                            theme_icon_color: "Custom"
+                            icon_color: [0.518, 0.580, 0.584, 1]
+                        MDLabel:
+                            text: 'Made by Anup Aryal'
+                            font_size: '14sp'
+                            color: [0.898, 0.886, 0.882, 1]
+
+        BoxLayout:
+            size_hint_y: None
+            height: dp(72)
+            padding: dp(20), dp(8)
+            spacing: dp(30)
+            canvas.before:
+                Color:
+                    rgba: [0.110, 0.106, 0.106, 0.85]
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'home'
+
+                MDIcon:
+                    icon: 'home'
+                    theme_icon_color: "Custom"
+                    icon_color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'HOME'
+                    font_size: '10sp'
+                    color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'profiles'
+
+                MDIcon:
+                    icon: 'access-point-network'
+                    theme_icon_color: "Custom"
+                    icon_color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'PROFILES'
+                    font_size: '10sp'
+                    color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+
+            BoxLayout:
+                orientation: 'vertical'
+                spacing: dp(4)
+                size_hint_x: 1
+                on_touch_down: app.sm.current = 'settings'
+
+                MDIcon:
+                    icon: 'cog'
+                    theme_icon_color: "Custom"
+                    icon_color: [0, 0.941, 1, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'SETTINGS'
+                    font_size: '10sp'
+                    color: [0, 0.941, 1, 1]
+                    halign: 'center'
+🚀 SECTION 8: main.py
+File: main.py
+
+python
+import urllib3
+from kivy.utils import platform
+from kivy.core.window import Window
+from kivy.lang import Builder
+from kivy.uix.screenmanager import ScreenManager, NoTransition
+from kivymd.app import MDApp
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+if platform != 'android':
+    Window.size = (390, 780)
+
+from core.storage import load_data, save_data
+from core.wifi_monitor import WiFiMonitor
+from screens.home import HomeScreen
+from screens.profiles import ProfilesScreen
+from screens.settings import SettingsScreen
+
+
+class ConnekTorApp(MDApp):
+
+    def build(self):
+        self.theme_cls.theme_style = 'Dark'
+        self.theme_cls.primary_palette = 'Cyan'
+
+        Builder.load_file('kv/home.kv')
+        Builder.load_file('kv/profiles.kv')
+        Builder.load_file('kv/settings.kv')
+
+        self.app_data = load_data()
+
+        self.sm = ScreenManager(transition=NoTransition())
+        self.sm.add_widget(HomeScreen(name='home'))
+        self.sm.add_widget(ProfilesScreen(name='profiles'))
+        self.sm.add_widget(SettingsScreen(name='settings'))
+
+        self.monitor = WiFiMonitor(
+            login_callback=self._auto_login_trigger,
+            get_enabled=lambda: self.app_data.get('auto_login', False),
+        )
+        self.monitor.start()
+
+        return self.sm
+
+    def _auto_login_trigger(self):
+        if not self.app_data.get('auto_login', False):
+            return
+        home = self.sm.get_screen('home')
+        home.on_connect_press()
+
+    def on_stop(self):
+        self.monitor.stop()
+        save_data(self.app_data)
+
+
+if __name__ == '__main__':
+    ConnekTorApp().run()
+✅ SECTION 9: EXECUTION CHECKLIST FOR AGENT
+Before pushing to GitHub:
+Fonts — Download Poppins-Bold.ttf and Poppins-Regular.ttf from Google Fonts, place in assets/fonts/
+
+Icons — Create simple 512x512 icon.png in assets/ (cyan on dark background)
+
+Splash — Create splash.png in assets/ (same as icon but full screen)
+
+core/login.py — Verified POST URL is https://10.100.1.1:8090/login.xml
+
+No version pins — buildozer.spec has requirements = python3,kivy,kivymd,requests,urllib3 (no ==)
+
+android.accept_sdk_license = True — Present in buildozer.spec
+
+Push to GitHub:
+bash
+git add .
+git commit -m "Complete ConnekTor rebuild with cyber-minimalist UI"
+git push origin main
+After push:
+Go to https://github.com/Coder-011/LastAttempt/actions
+
+Watch workflow run
+
+Download APK from artifacts when complete (~15 min first build, ~3 min cached)
+
+🔥 SECTION 10: TROUBLESHOOTING
+Error	Fix
+No module named 'kivy'	Add python3 to requirements FIRST
+SDK license not accepted	Ensure android.accept_sdk_license = True
+Java version mismatch	Use ubuntu-22.04 runner, Java 17
+Build takes 20+ min	Cache working? Check ~/.buildozer cache hit
+App crashes on connect	Verify Clock.schedule_once wraps ALL callback widget writes
+Font not found	Use full path assets/fonts/Poppins-Bold.ttf
+📦 FINAL DELIVERABLE
+After following these instructions, you will have:
+
+GitHub repository with complete working code
+
+GitHub Actions workflow that auto-builds APK on push
+
+APK artifact downloadable from Actions tab
+
+Working app with:
+
+Original portal login logic
+
+New cyber-minimalist UI with 8 themes
+
+Thread-safe connection handling (no crashes)
+
+3-profile storage
+
+Auto-connect toggle
+
+Agent: Execute exactly as written. Do not approximate. Good luck.

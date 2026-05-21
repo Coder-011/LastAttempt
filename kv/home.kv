@@ -1,0 +1,197 @@
+<HomeScreen>:
+    BoxLayout:
+        orientation: 'vertical'
+        canvas.before:
+            Color:
+                rgba: [0.075, 0.075, 0.075, 1]
+            Rectangle:
+                pos: self.pos
+                size: self.size
+
+        # App Bar
+        BoxLayout:
+            size_hint_y: None
+            height: dp(80)
+            padding: dp(20), dp(16)
+            spacing: dp(12)
+            canvas.before:
+                Color:
+                    rgba: [0.075, 0.075, 0.075, 0.9]
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+
+            MDIconButton:
+                icon: 'web'
+                theme_icon_color: "Custom"
+                icon_color: [0, 0.941, 1, 1]
+
+            MDLabel:
+                id: title_label
+                text: 'CONNEKTOR'
+                font_name: 'assets/fonts/Poppins-Bold.ttf'
+                font_size: '22sp'
+                halign: 'center'
+                color: [0, 0.941, 1, 1]
+
+            MDIconButton:
+                icon: 'signal-cellular-outline'
+                theme_icon_color: "Custom"
+                icon_color: [0, 0.941, 1, 1]
+
+        # Main Content
+        BoxLayout:
+            orientation: 'vertical'
+            padding: dp(24)
+            spacing: dp(32)
+
+            # Connect Button Container
+            BoxLayout:
+                size_hint_y: None
+                height: dp(280)
+                pos_hint: {'center_x': 0.5}
+                canvas:
+                    Color:
+                        id: connect_outer_glow
+                        rgba: [0, 0.941, 1, 0.12]
+                    Ellipse:
+                        pos: self.center_x - dp(120), self.center_y - dp(120)
+                        size: dp(240), dp(240)
+
+                MDIconButton:
+                    icon: 'power'
+                    icon_size: dp(80)
+                    pos_hint: {'center_x': 0.5, 'center_y': 0.5}
+                    theme_icon_color: "Custom"
+                    icon_color: [0, 0.941, 1, 1]
+                    on_release: root.on_connect_press()
+
+            # Status Chip
+            MDBoxLayout:
+                size_hint_y: None
+                height: dp(44)
+                adaptive_width: True
+                pos_hint: {'center_x': 0.5}
+                md_bg_color: [0, 0.941, 1, 0.08]
+                radius: [dp(22), dp(22), dp(22), dp(22)]
+                padding: dp(20), dp(10)
+
+                MDLabel:
+                    id: status_label
+                    text: 'READY TO CONNECT'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
+                    font_size: '12sp'
+                    color: [0, 0.941, 1, 1]
+                    halign: 'center'
+
+            # Spacer
+            Widget:
+
+            # Active Profile Card
+            MDCard:
+                size_hint_y: None
+                height: dp(90)
+                md_bg_color: [0.102, 0.102, 0.102, 0.85]
+                radius: [dp(24), dp(24), dp(24), dp(24)]
+                padding: dp(20)
+                on_touch_down: root.on_profile_card_tap() if self.collide_point(*args[1].pos) else None
+                ripple_behavior: True
+
+                BoxLayout:
+                    spacing: dp(16)
+                    center_y: self.parent.center_y
+
+                    BoxLayout:
+                        size_hint_x: None
+                        width: dp(32)
+                        canvas:
+                            Color:
+                                rgba: [0, 0.941, 1, 1]
+                            Ellipse:
+                                pos: self.center_x - dp(6), self.center_y - dp(6)
+                                size: dp(12), dp(12)
+
+                    BoxLayout:
+                        orientation: 'vertical'
+                        spacing: dp(2)
+                        size_hint_x: 0.8
+                        MDLabel:
+                            text: 'ACTIVE PROFILE'
+                            font_size: '11sp'
+                            color: [0.725, 0.792, 0.796, 1]
+                            font_name: 'assets/fonts/Poppins-Regular.ttf'
+                        MDLabel:
+                            id: profile_name_label
+                            text: 'Profile 1'
+                            font_size: '18sp'
+                            color: [0.898, 0.886, 0.882, 1]
+                            font_name: 'assets/fonts/Poppins-Bold.ttf'
+
+                    MDIcon:
+                        icon: 'chevron-right'
+                        theme_icon_color: "Custom"
+                        icon_color: [0.725, 0.792, 0.796, 1]
+
+        # Bottom Nav
+        BoxLayout:
+            size_hint_y: None
+            height: dp(72)
+            padding: dp(24), dp(8)
+            spacing: dp(32)
+            canvas.before:
+                Color:
+                    rgba: [0.110, 0.106, 0.106, 0.85]
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+                Color:
+                    rgba: [0, 0.941, 1, 0.10]
+                Line:
+                    points: [self.x, self.y + self.height, self.x + self.width, self.y + self.height]
+                    width: dp(1)
+
+            # Nav Items
+            BoxLayout:
+                orientation: 'vertical'
+                on_touch_down: app.sm.current = 'home' if self.collide_point(*args[1].pos) else None
+                MDIcon:
+                    icon: 'home'
+                    theme_icon_color: "Custom"
+                    icon_color: [0, 0.941, 1, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'HOME'
+                    font_size: '10sp'
+                    color: [0, 0.941, 1, 1]
+                    halign: 'center'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
+
+            BoxLayout:
+                orientation: 'vertical'
+                on_touch_down: app.sm.current = 'profiles' if self.collide_point(*args[1].pos) else None
+                MDIcon:
+                    icon: 'account-network'
+                    theme_icon_color: "Custom"
+                    icon_color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'PROFILES'
+                    font_size: '10sp'
+                    color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
+
+            BoxLayout:
+                orientation: 'vertical'
+                on_touch_down: app.sm.current = 'settings' if self.collide_point(*args[1].pos) else None
+                MDIcon:
+                    icon: 'cog'
+                    theme_icon_color: "Custom"
+                    icon_color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                MDLabel:
+                    text: 'SETTINGS'
+                    font_size: '10sp'
+                    color: [0.518, 0.580, 0.584, 1]
+                    halign: 'center'
+                    font_name: 'assets/fonts/Poppins-Bold.ttf'
