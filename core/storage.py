@@ -10,7 +10,7 @@ DEFAULT_DATA = {
     "auto_login_confirmed": False,
     "accent_theme": "cyan",
     "profiles": [
-        {"name": "Profile 1", "username": "", "password": ""},
+        {"name": "Profile 1", "username": "082bel013", "password": ""},
         {"name": "Profile 2", "username": "", "password": ""},
         {"name": "Profile 3", "username": "", "password": ""},
     ]

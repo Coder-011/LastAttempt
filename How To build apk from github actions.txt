@@ -1,0 +1,18 @@
+ The buildozer.spec Essentials
+Version Flexibility: Do not pin python3 to a specific version (e.g., use python3, not python3==3.11.0). This prevents the common python3 vs hostpython3 version mismatch error.
+License Agreement: Always include android.accept_sdk_license = True. Without this, CI builds (like GitHub Actions) will crash because they can't prompt you to click "Yes" on the Android SDK terms.
+Permissive Requirements: Start with unpinned requirements (e.g., kivy, kivymd, requests) and only add specific versions if you find a runtime bug. This lets Buildozer resolve the most compatible internal recipes.
+NDK/SDK Auto-Resolution: Avoid hardcoding paths or versions for the NDK/SDK unless absolutely necessary. Commenting them out lets Buildozer download the specific versions it knows work best with the current Kivy version.
+2. The Build Environment (GitHub Actions)
+OS Choice: Use Ubuntu 22.04 (ubuntu-22.04). It is currently the most stable environment for Buildozer. Newer versions (like 24.04) often change default Java or library paths that break the build.
+Java Version: Stick to Java 17. Some older Android build tools are incompatible with Java 21, and some newer features fail on Java 11.
+Python Setup: Set up Python 3.11 on the runner itself, as it provides the most stable base for the current python-for-android branch.
+3. CI/CD Speed & Stability
+Caching is King: Always implement caching for the ~/.buildozer directory in your YAML. Compilation can take 15+ minutes; caching reduces subsequent builds to about 2-3 minutes.
+Logging: Keep log_level = 2 in your spec file so that if a build does fail, you can see the exact C-compilation or Java error rather than a generic "Command failed."
+Summary Checklist for a New Project:
+Initialize with buildozer init.
+Set android.accept_sdk_license = True.
+Set requirements = python3, kivy, kivymd, requests, etc. (No == versions).
+Use a GitHub Action to automate the build on Ubuntu 22.04 with Java 17.
+Check the Actions tab artifacts for the resulting APK.
